@@ -92,10 +92,6 @@ These metrics are based on the validation dataset.
 ## Dataset
 
 Dataset: IT Ticket Triage from Hugging Face.
+`link Dataset:https://huggingface.co/datasets/shreyabatra6/it-ticket-triage/tree/main/data?utm_source=chatgpt.com
 
-## Future Improvements
 
-- Improve priority prediction
-- Add more advanced NLP techniques
-- Add user authentication
-- Integrate an AI-powered ticket assistant
