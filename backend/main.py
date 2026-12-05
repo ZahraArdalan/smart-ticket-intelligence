@@ -1,5 +1,10 @@
-from fastapi import FastAPI
-from backend.schemas import TicketCreate
+
+from fastapi import FastAPI, Depends, status
+from sqlalchemy.orm import Session
+
+from backend.schemas import TicketCreate, TicketResponse
+from backend.dependencies import get_db
+from backend.models import Ticket
 
 app = FastAPI(
     title="Smart Ticket Intelligence API",
@@ -22,10 +27,23 @@ def health_check():
     }
 
 
-@app.post("/tickets")
-def create_ticket(ticket: TicketCreate):
+@app.post(
+    "/tickets",
+    response_model=TicketResponse,
+    status_code=status.HTTP_201_CREATED
+)
+def create_ticket(
+    ticket: TicketCreate,
+    db: Session = Depends(get_db)
+):
+    new_ticket = Ticket(
+        subject=ticket.subject,
+        description=ticket.description,
+        priority=ticket.priority.value
+    )
 
-    return {
-        "message": "Ticket received successfully",
-        "ticket": ticket
-    }
+    db.add(new_ticket)
+    db.commit()
+    db.refresh(new_ticket)
+
+    return new_ticket

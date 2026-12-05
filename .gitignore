@@ -9,3 +9,7 @@ data/prediction_history.csv
 .streamlit/secrets.toml
 
 .DS_Store
+# Environment variables and secrets
+.env
+.env.*
+!.env.example

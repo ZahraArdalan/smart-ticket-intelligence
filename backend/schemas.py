@@ -20,3 +20,14 @@ class TicketCreate(BaseModel):
     )
 
     priority: TicketPriority
+
+
+
+
+class TicketResponse(BaseModel):
+    id: int
+    subject: str
+    description: str
+    priority: TicketPriority
+    category: str | None
+    status: str
