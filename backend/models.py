@@ -20,9 +20,20 @@ class Ticket(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "priority IN ('Low', 'Medium', 'High')",
+            "priority IN ('Low', 'Medium', 'High', 'Critical')",
             name="check_ticket_priority"
         ),
+
+        CheckConstraint(
+            "user_priority IN ('Low', 'Medium', 'High', 'Critical')",
+            name="check_user_priority"
+        ),
+
+        CheckConstraint(
+            "ai_predicted_priority IN ('Low', 'Medium', 'High', 'Critical')",
+            name="check_ai_predicted_priority"
+        ),
+
         CheckConstraint(
             "status IN ('Open', 'In Progress', 'Resolved', 'Closed')",
             name="check_ticket_status"
@@ -45,7 +56,20 @@ class Ticket(Base):
         nullable=False
     )
 
+    # Final priority determined by AI
     priority: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False
+    )
+
+    # Priority selected by the user
+    user_priority: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False
+    )
+
+    # Priority predicted by the ML model
+    ai_predicted_priority: Mapped[str] = mapped_column(
         String(20),
         nullable=False
     )

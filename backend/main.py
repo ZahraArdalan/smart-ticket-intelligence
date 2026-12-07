@@ -46,20 +46,32 @@ def create_ticket(
     ticket: TicketCreate,
     db: Session = Depends(get_db)
 ):
-    # Get AI predictions
+
+    # Step 1: Get AI predictions
     prediction = predict_ticket(
         ticket.subject,
         ticket.description
     )
 
-    # Create a new database record
+    # Step 2: Create a new database record
     new_ticket = Ticket(
         subject=ticket.subject,
         description=ticket.description,
-        category=prediction["category"],
-        priority=prediction["priority"]
+
+        # Priority selected by the user
+        user_priority=ticket.user_priority.value,
+
+        # Priority predicted by the AI model
+        ai_predicted_priority=prediction["priority"],
+
+        # Final priority is determined by AI
+        priority=prediction["priority"],
+
+        # AI predicted category
+        category=prediction["category"]
     )
 
+    # Step 3: Save ticket in PostgreSQL
     try:
         db.add(new_ticket)
         db.commit()
