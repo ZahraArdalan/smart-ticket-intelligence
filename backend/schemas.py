@@ -1,9 +1,19 @@
 
 from enum import Enum
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    StringConstraints
+)
 
+
+# -------------------------
+# Ticket Enums
+# -------------------------
 
 class TicketPriority(str, Enum):
     LOW = "Low"
@@ -19,60 +29,102 @@ class TicketStatus(str, Enum):
     CLOSED = "Closed"
 
 
-# Input schema for creating a ticket
-class TicketCreate(BaseModel):
+# -------------------------
+# Shared Validation
+# -------------------------
 
-    subject: str = Field(
+SubjectText = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
         min_length=3,
         max_length=200
     )
+]
 
-    description: str = Field(
-        min_length=5
+DescriptionText = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=5,
+        max_length=5000
     )
+]
 
+PasswordText = Annotated[
+    str,
+    StringConstraints(
+        min_length=8,
+        max_length=128
+    )
+]
+
+
+# -------------------------
+# User Schemas
+# -------------------------
+
+class UserRegister(BaseModel):
+    email: EmailStr
+    password: PasswordText
+
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class UserResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: EmailStr
+    is_active: bool
+    created_at: datetime
+
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+class TokenData(BaseModel):
+    user_id: int | None = None
+
+
+# -------------------------
+# Ticket Schemas
+# -------------------------
+
+class TicketCreate(BaseModel):
+    subject: SubjectText
+    description: DescriptionText
     user_priority: TicketPriority
 
 
-# Output schema for a ticket
 class TicketResponse(BaseModel):
-
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     subject: str
     description: str
-
     user_priority: TicketPriority
     ai_predicted_priority: TicketPriority
     priority: TicketPriority
-
     category: str | None
     status: TicketStatus
     created_at: datetime
 
 
-# Input schema for updating ticket status
 class TicketStatusUpdate(BaseModel):
-
     status: TicketStatus
 
 
-# Input schema for AI prediction
 class TicketPredictionRequest(BaseModel):
-
-    subject: str = Field(
-        min_length=3,
-        max_length=200
-    )
-
-    description: str = Field(
-        min_length=5
-    )
+    subject: SubjectText
+    description: DescriptionText
 
 
-# Output schema for AI prediction
 class TicketPredictionResponse(BaseModel):
-
     category: str
     priority: TicketPriority

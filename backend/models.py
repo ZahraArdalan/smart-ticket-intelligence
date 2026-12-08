@@ -1,4 +1,6 @@
 
+from __future__ import annotations
+
 from sqlalchemy import (
     BigInteger,
     String,
@@ -6,12 +8,53 @@ from sqlalchemy import (
     DateTime,
     Identity,
     CheckConstraint,
+    ForeignKey,
+    Boolean,
     text,
     func
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.database import Base
+
+
+class User(Base):
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(
+        BigInteger,
+        Identity(always=True),
+        primary_key=True
+    )
+
+    email: Mapped[str] = mapped_column(
+        String(255),
+        unique=True,
+        index=True,
+        nullable=False
+    )
+
+    password_hash: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("true")
+    )
+
+    created_at: Mapped[object] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now()
+    )
+
+    tickets: Mapped[list[Ticket]] = relationship(
+        back_populates="user"
+    )
 
 
 class Ticket(Base):
@@ -46,6 +89,12 @@ class Ticket(Base):
         primary_key=True
     )
 
+    user_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True
+    )
+
     subject: Mapped[str] = mapped_column(
         String(200),
         nullable=False
@@ -56,19 +105,16 @@ class Ticket(Base):
         nullable=False
     )
 
-    # Final priority determined by AI
     priority: Mapped[str] = mapped_column(
         String(20),
         nullable=False
     )
 
-    # Priority selected by the user
     user_priority: Mapped[str] = mapped_column(
         String(20),
         nullable=False
     )
 
-    # Priority predicted by the ML model
     ai_predicted_priority: Mapped[str] = mapped_column(
         String(20),
         nullable=False
@@ -89,4 +135,8 @@ class Ticket(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now()
+    )
+
+    user: Mapped[User | None] = relationship(
+        back_populates="tickets"
     )

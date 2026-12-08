@@ -770,6 +770,7 @@ if page == "Dashboard":
         callout("info", "No saved tickets yet. Create a new ticket to get started.")
 
 
+
 # =====================================================
 # 11. NEW TICKET
 # =====================================================
@@ -781,24 +782,49 @@ elif page == "New Ticket":
         "Submit a support request. The backend will save it and run the ML models automatically.",
     )
 
-    with st.form("ticket_form"):
+    # Reset fields only after successful submission
+    if st.session_state.pop("clear_ticket_form", False):
+        st.session_state["subject_input"] = ""
+        st.session_state["description_input"] = ""
+        st.session_state["priority_input"] = "Medium"
+
+    # Display messages above the form
+    success_message = st.session_state.pop("ticket_success_message", None)
+    error_message = st.session_state.pop("ticket_error_message", None)
+
+    if success_message:
+        st.success(success_message)
+
+    if error_message:
+        st.error(error_message)
+
+    # -------------------------------------------------
+    # Ticket form
+    # -------------------------------------------------
+
+    with st.form("ticket_form", clear_on_submit=False):
+
         st.subheader("Ticket Information")
 
         subject = st.text_input(
             "Subject",
             placeholder="Example: Unable to connect to office Wi-Fi",
+            key="subject_input",
         )
 
         description = st.text_area(
             "Description",
             placeholder="Describe the issue in detail...",
             height=170,
+            help="Maximum allowed length: 5,000 characters.",
+            key="description_input",
         )
 
         user_priority = st.selectbox(
             "Your Estimated Priority",
             ["Low", "Medium", "High", "Critical"],
             index=1,
+            key="priority_input",
             help="Select the priority you believe this ticket should have.",
         )
 
@@ -808,17 +834,35 @@ elif page == "New Ticket":
             use_container_width=True,
         )
 
+    # -------------------------------------------------
+    # Validation and submission
+    # -------------------------------------------------
+
     if submitted:
+
         clean_subject = subject.strip()
         clean_description = description.strip()
 
+        validation_error = None
+
         if len(clean_subject) < 3:
-            callout("warn", "Subject must contain at least 3 characters.")
+            validation_error = "Subject must contain at least 3 characters."
 
         elif len(clean_description) < 5:
-            callout("warn", "Description must contain at least 5 characters.")
+            validation_error = "Description must contain at least 5 characters."
+
+        elif len(clean_description) > 5000:
+            validation_error = (
+                "Description is too long. Maximum allowed length is 5,000 characters."
+            )
+
+        if validation_error:
+
+            st.session_state["ticket_error_message"] = validation_error
+            st.rerun()
 
         else:
+
             try:
                 created_ticket = api_request(
                     "POST",
@@ -832,17 +876,28 @@ elif page == "New Ticket":
 
                 st.session_state["last_created_ticket"] = created_ticket
 
-                st.success(
+                st.session_state["ticket_success_message"] = (
                     f"Ticket #{created_ticket['id']} was created successfully."
                 )
 
-            except RuntimeError as error:
-                st.error(str(error))
+                st.session_state["clear_ticket_form"] = True
 
-    # Keep the latest result visible after Streamlit reruns.
+                st.rerun()
+
+            except RuntimeError as error:
+
+                # Show only the error, never echo the submitted description
+                st.session_state["ticket_error_message"] = str(error)
+                st.rerun()
+
+    # -------------------------------------------------
+    # Display latest ticket and AI results
+    # -------------------------------------------------
+
     created_ticket = st.session_state.get("last_created_ticket")
 
     if created_ticket:
+
         predicted_category = created_ticket.get("category") or "Other"
 
         user_selected_priority = created_ticket.get(
@@ -868,14 +923,18 @@ elif page == "New Ticket":
         c1, c2 = st.columns(2)
 
         c1.markdown(
-            f'<div class="result-card"><div class="result-label">Ticket ID</div>'
-            f'<div class="result-value">#{html.escape(str(created_ticket.get("id", "")))}</div></div>',
+            f'<div class="result-card">'
+            f'<div class="result-label">Ticket ID</div>'
+            f'<div class="result-value">#{html.escape(str(created_ticket.get("id", "")))}</div>'
+            f'</div>',
             unsafe_allow_html=True,
         )
 
         c2.markdown(
-            f'<div class="result-card"><div class="result-label">Status</div>'
-            f'<div class="result-value">{html.escape(str(created_ticket.get("status", "Open")))}</div></div>',
+            f'<div class="result-card">'
+            f'<div class="result-label">Status</div>'
+            f'<div class="result-value">{html.escape(str(created_ticket.get("status", "Open")))}</div>'
+            f'</div>',
             unsafe_allow_html=True,
         )
 

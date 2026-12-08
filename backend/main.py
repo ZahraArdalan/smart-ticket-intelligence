@@ -10,9 +10,10 @@ from backend.schemas import (
     TicketPredictionResponse
 )
 
-from backend.dependencies import get_db
-from backend.models import Ticket
+from backend.dependencies import get_db, get_current_user
+from backend.models import Ticket, User
 from backend.ai_service import predict_ticket
+from backend.auth_routes import router as auth_router
 
 
 app = FastAPI(
@@ -20,6 +21,9 @@ app = FastAPI(
     description="AI-powered ticket management system",
     version="1.0.0"
 )
+
+# Authentication routes
+app.include_router(auth_router)
 
 
 @app.get("/")
@@ -44,34 +48,24 @@ def health_check():
 )
 def create_ticket(
     ticket: TicketCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
-
-    # Step 1: Get AI predictions
     prediction = predict_ticket(
         ticket.subject,
         ticket.description
     )
 
-    # Step 2: Create a new database record
     new_ticket = Ticket(
+        user_id=current_user.id,
         subject=ticket.subject,
         description=ticket.description,
-
-        # Priority selected by the user
         user_priority=ticket.user_priority.value,
-
-        # Priority predicted by the AI model
         ai_predicted_priority=prediction["priority"],
-
-        # Final priority is determined by AI
         priority=prediction["priority"],
-
-        # AI predicted category
         category=prediction["category"]
     )
 
-    # Step 3: Save ticket in PostgreSQL
     try:
         db.add(new_ticket)
         db.commit()
@@ -84,16 +78,18 @@ def create_ticket(
     return new_ticket
 
 
-# Get all tickets
+# Get only the current user's tickets
 @app.get(
     "/tickets",
     response_model=list[TicketResponse]
 )
 def get_tickets(
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     tickets = (
         db.query(Ticket)
+        .filter(Ticket.user_id == current_user.id)
         .order_by(Ticket.id.desc())
         .all()
     )
@@ -101,18 +97,22 @@ def get_tickets(
     return tickets
 
 
-# Get a ticket by ID
+# Get a ticket by ID (only if it belongs to current user)
 @app.get(
     "/tickets/{ticket_id}",
     response_model=TicketResponse
 )
 def get_ticket(
     ticket_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     ticket = (
         db.query(Ticket)
-        .filter(Ticket.id == ticket_id)
+        .filter(
+            Ticket.id == ticket_id,
+            Ticket.user_id == current_user.id
+        )
         .first()
     )
 
@@ -125,7 +125,7 @@ def get_ticket(
     return ticket
 
 
-# Update ticket status
+# Update ticket status (only the owner's ticket)
 @app.patch(
     "/tickets/{ticket_id}/status",
     response_model=TicketResponse
@@ -133,11 +133,15 @@ def get_ticket(
 def update_ticket_status(
     ticket_id: int,
     update_data: TicketStatusUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     ticket = (
         db.query(Ticket)
-        .filter(Ticket.id == ticket_id)
+        .filter(
+            Ticket.id == ticket_id,
+            Ticket.user_id == current_user.id
+        )
         .first()
     )
 
@@ -160,18 +164,22 @@ def update_ticket_status(
     return ticket
 
 
-# Delete a ticket
+# Delete ticket (only the owner's ticket)
 @app.delete(
     "/tickets/{ticket_id}",
     status_code=status.HTTP_204_NO_CONTENT
 )
 def delete_ticket(
     ticket_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     ticket = (
         db.query(Ticket)
-        .filter(Ticket.id == ticket_id)
+        .filter(
+            Ticket.id == ticket_id,
+            Ticket.user_id == current_user.id
+        )
         .first()
     )
 
@@ -192,13 +200,14 @@ def delete_ticket(
     return None
 
 
-# Predict ticket category and priority without saving
+# Predict ticket category and priority (authentication required)
 @app.post(
     "/ai/predict",
     response_model=TicketPredictionResponse
 )
 def predict_ticket_endpoint(
-    ticket: TicketPredictionRequest
+    ticket: TicketPredictionRequest,
+    current_user: User = Depends(get_current_user)
 ):
     prediction = predict_ticket(
         ticket.subject,
