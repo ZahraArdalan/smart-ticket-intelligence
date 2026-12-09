@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from backend.dependencies import get_db
+from backend.dependencies import get_db, get_current_user
 from backend.models import User
 from backend.schemas import UserRegister, UserLogin, UserResponse, Token
 from backend.security import hash_password, verify_password
@@ -36,7 +36,8 @@ def register(
 
     new_user = User(
         email=str(user_data.email),
-        password_hash=hash_password(user_data.password)
+        password_hash=hash_password(user_data.password),
+        role="user"
     )
 
     db.add(new_user)
@@ -72,3 +73,10 @@ def login(
         "access_token": access_token,
         "token_type": "bearer"
     }
+
+
+@router.get("/me", response_model=UserResponse)
+def get_my_profile(
+    current_user: User = Depends(get_current_user)
+):
+    return current_user

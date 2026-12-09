@@ -10,7 +10,12 @@ from backend.schemas import (
     TicketPredictionResponse
 )
 
-from backend.dependencies import get_db, get_current_user
+from backend.dependencies import (
+    get_db,
+    get_current_user,
+    require_admin
+)
+
 from backend.models import Ticket, User
 from backend.ai_service import predict_ticket
 from backend.auth_routes import router as auth_router
@@ -215,3 +220,21 @@ def predict_ticket_endpoint(
     )
 
     return prediction
+
+
+# Admin: Get all tickets
+@app.get(
+    "/admin/tickets",
+    response_model=list[TicketResponse]
+)
+def get_all_tickets(
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(require_admin)
+):
+    tickets = (
+        db.query(Ticket)
+        .order_by(Ticket.id.desc())
+        .all()
+    )
+
+    return tickets

@@ -51,15 +51,26 @@ def load_dataset():
 train_df = load_dataset()
 
 
+
 def api_request(method: str, endpoint: str, **kwargs):
-    """Send an HTTP request to the FastAPI backend."""
+    """Send an authenticated HTTP request to the FastAPI backend."""
     url = f"{API_BASE_URL}{endpoint}"
+
+    # Get the current user's access token.
+    token = st.session_state.get("access_token")
+
+    # Preserve existing headers and add JWT when available.
+    headers = kwargs.pop("headers", {})
+
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
 
     try:
         response = requests.request(
             method=method,
             url=url,
             timeout=15,
+            headers=headers,
             **kwargs,
         )
 
@@ -89,7 +100,6 @@ def api_request(method: str, endpoint: str, **kwargs):
             f"Make sure the API is running at {API_BASE_URL}. "
             f"Technical details: {error}"
         ) from error
-
 
 # =====================================================
 # 4. CONFIGURATION
@@ -565,9 +575,12 @@ HISTORY_COLUMNS = [
 
 
 def load_history():
-    """Load persisted tickets from PostgreSQL through FastAPI."""
+    """Load tickets visible to the signed-in user from the FastAPI backend."""
+    # Regular users see their own tickets; admins can see every ticket.
+    endpoint = "/admin/tickets" if st.session_state.get("user_role") == "admin" else "/tickets"
+
     try:
-        tickets = api_request("GET", "/tickets") or []
+        tickets = api_request("GET", endpoint) or []
     except RuntimeError as error:
         st.error(str(error))
         return pd.DataFrame(columns=HISTORY_COLUMNS)
@@ -612,6 +625,128 @@ def load_history():
     return pd.DataFrame(records, columns=HISTORY_COLUMNS)
 
 
+
+# =====================================================
+# 9. AUTHENTICATION: LOGIN / REGISTER
+# =====================================================
+
+if not st.session_state.get("access_token"):
+    st.title("Welcome to Smart Ticket Intelligence")
+    st.write("Log in to your account or create a new account to continue.")
+
+    login_tab, register_tab = st.tabs(["Login", "Register"])
+
+    with login_tab:
+        with st.form("login_form"):
+            email = st.text_input("Email", key="login_email")
+            password = st.text_input(
+                "Password",
+                type="password",
+                key="login_password",
+            )
+            login_submitted = st.form_submit_button(
+                "Login",
+                type="primary",
+                use_container_width=True,
+            )
+
+        if login_submitted:
+            if not email.strip() or not password:
+                st.error("Please enter both email and password.")
+            else:
+                try:
+                    result = api_request(
+                        "POST",
+                        "/auth/login",
+                        json={
+                            "email": email.strip(),
+                            "password": password,
+                        },
+                    )
+
+                    access_token = result.get("access_token") if result else None
+                    if not access_token:
+                        st.error("Login failed: the API did not return an access token.")
+                    else:
+                        st.session_state["access_token"] = access_token
+                        st.session_state["user_email"] = email.strip()
+                        st.session_state.pop("user_role", None)
+                        st.session_state.pop("last_created_ticket", None)
+                        st.session_state.pop("ticket_to_manage", None)
+                        st.session_state.pop("ticket_to_manage_id", None)
+                        st.rerun()
+
+                except RuntimeError as error:
+                    st.error(f"Login failed: {error}")
+
+    with register_tab:
+        with st.form("register_form"):
+            new_email = st.text_input(
+                "Email",
+                key="register_email",
+            )
+            new_password = st.text_input(
+                "Password",
+                type="password",
+                key="register_password",
+            )
+            confirm_password = st.text_input(
+                "Confirm Password",
+                type="password",
+                key="confirm_password",
+            )
+            register_submitted = st.form_submit_button(
+                "Create Account",
+                use_container_width=True,
+            )
+
+        if register_submitted:
+            if not new_email.strip() or not new_password:
+                st.error("Please enter an email and password.")
+            elif new_password != confirm_password:
+                st.error("Passwords do not match.")
+            else:
+                try:
+                    api_request(
+                        "POST",
+                        "/auth/register",
+                        json={
+                            "email": new_email.strip(),
+                            "password": new_password,
+                        },
+                    )
+                    st.success(
+                        "Account created successfully. You can now log in."
+                    )
+                except RuntimeError as error:
+                    st.error(f"Registration failed: {error}")
+
+    st.stop()
+
+
+# =====================================================
+# 9A. LOAD AUTHENTICATED USER PROFILE
+# =====================================================
+
+# Resolve the role from the backend instead of trusting a value supplied by the UI.
+# This also supports sessions that were already logged in before this update.
+if "user_role" not in st.session_state:
+    try:
+        current_user = api_request("GET", "/auth/me")
+        st.session_state["user_role"] = current_user.get("role", "user")
+        st.session_state["user_email"] = current_user.get(
+            "email", st.session_state.get("user_email", "User")
+        )
+    except RuntimeError as error:
+        # An expired/invalid token should return the user to the login screen.
+        for key in ("access_token", "user_email", "user_role"):
+            st.session_state.pop(key, None)
+        st.error(f"Your session is no longer valid. Please log in again. Details: {error}")
+        st.rerun()
+
+is_admin = st.session_state.get("user_role") == "admin"
+
+
 # =====================================================
 # 9. SIDEBAR NAVIGATION
 # =====================================================
@@ -631,6 +766,24 @@ page = st.sidebar.radio(
     "MAIN MENU",
     ["Dashboard", "New Ticket", "Ticket History", "Model Performance"],
 )
+
+st.sidebar.caption(f"Signed in as: {st.session_state.get('user_email', 'User')}")
+st.sidebar.caption(f"Role: {'Admin' if is_admin else 'User'}")
+
+if st.sidebar.button("Logout", use_container_width=True):
+    for key in (
+        "access_token",
+        "user_email",
+        "user_role",
+        "last_created_ticket",
+        "ticket_to_manage",
+        "ticket_to_manage_id",
+        "ticket_success_message",
+        "ticket_error_message",
+        "clear_ticket_form",
+    ):
+        st.session_state.pop(key, None)
+    st.rerun()
 
 st.sidebar.divider()
 st.sidebar.caption("Smart Ticket Intelligence | Version 1.0")
@@ -1057,120 +1210,127 @@ elif page == "Ticket History":
 
         st.caption(f"Showing {len(filtered)} of {len(history)} records.")
 
-        # -------------------------------------------------
-        # Ticket status management
-        # -------------------------------------------------
-
-        st.write("")
-        st.divider()
-        st.subheader("Manage Ticket Status")
-        st.caption(
-            "Enter a ticket ID to find it and update its status. "
-            "The change will be saved in the database."
-        )
-
-        id_col, find_col = st.columns([3, 1])
-
-        with id_col:
-            ticket_id_to_find = st.number_input(
-                "Ticket ID",
-                min_value=1,
-                step=1,
-                value=1,
-                help="Enter the ID of the ticket you want to update.",
-                key="manage_ticket_id_input",
+        if is_admin:
+            callout(
+                "info",
+                "You are viewing all users' tickets. Admin status-management actions "
+                "will be enabled after the admin update endpoint is added to the backend.",
             )
+        else:
+            # -------------------------------------------------
+            # Ticket status management
+            # -------------------------------------------------
 
-        with find_col:
             st.write("")
-            st.write("")
-            find_ticket = st.button(
-                "Find Ticket",
-                type="primary",
-                use_container_width=True,
+            st.divider()
+            st.subheader("Manage Ticket Status")
+            st.caption(
+                "Enter a ticket ID to find it and update its status. "
+                "The change will be saved in the database."
             )
 
-        if find_ticket:
-            try:
-                ticket_data = api_request(
-                    "GET",
-                    f"/tickets/{int(ticket_id_to_find)}",
-                )
-                st.session_state["ticket_to_manage"] = ticket_data
-                st.session_state["ticket_to_manage_id"] = int(ticket_id_to_find)
+            id_col, find_col = st.columns([3, 1])
 
-            except RuntimeError as error:
-                st.session_state.pop("ticket_to_manage", None)
-                st.session_state.pop("ticket_to_manage_id", None)
-                error_message = str(error)
-
-                if "404" in error_message:
-                    st.error(f"Ticket #{int(ticket_id_to_find)} not found.")
-                else:
-                    st.error(error_message)
-
-        selected_ticket = st.session_state.get("ticket_to_manage")
-        selected_ticket_id = st.session_state.get("ticket_to_manage_id")
-
-        # Only show the editor for the ID that was most recently searched.
-        if (
-            selected_ticket
-            and selected_ticket_id == int(ticket_id_to_find)
-        ):
-            current_status = selected_ticket.get("status", "Open")
-            status_options = [
-                "Open",
-                "In Progress",
-                "Resolved",
-                "Closed",
-            ]
-
-            st.success(
-                f"Ticket #{selected_ticket_id} found: "
-                f"{selected_ticket.get('subject', 'Untitled ticket')}"
-            )
-            st.write(f"Current status: **{current_status}**")
-
-            current_status_index = (
-                status_options.index(current_status)
-                if current_status in status_options
-                else 0
-            )
-
-            with st.form("update_ticket_status_form"):
-                new_status = st.selectbox(
-                    "New Status",
-                    options=status_options,
-                    index=current_status_index,
-                    key=f"new_status_{selected_ticket_id}_{current_status}",
+            with id_col:
+                ticket_id_to_find = st.number_input(
+                    "Ticket ID",
+                    min_value=1,
+                    step=1,
+                    value=1,
+                    help="Enter the ID of the ticket you want to update.",
+                    key="manage_ticket_id_input",
                 )
 
-                update_submitted = st.form_submit_button(
-                    "Update Status",
+            with find_col:
+                st.write("")
+                st.write("")
+                find_ticket = st.button(
+                    "Find Ticket",
                     type="primary",
                     use_container_width=True,
                 )
 
-            if update_submitted:
-                if new_status == current_status:
-                    st.info("The selected ticket already has this status.")
-                else:
-                    try:
-                        api_request(
-                            "PATCH",
-                            f"/tickets/{int(selected_ticket_id)}/status",
-                            json={"status": new_status},
-                        )
-                        st.success(
-                            f"Ticket #{int(selected_ticket_id)} status "
-                            f"was updated to {new_status}."
-                        )
-                        st.session_state.pop("ticket_to_manage", None)
-                        st.session_state.pop("ticket_to_manage_id", None)
-                        st.rerun()
+            if find_ticket:
+                try:
+                    ticket_data = api_request(
+                        "GET",
+                        f"/tickets/{int(ticket_id_to_find)}",
+                    )
+                    st.session_state["ticket_to_manage"] = ticket_data
+                    st.session_state["ticket_to_manage_id"] = int(ticket_id_to_find)
 
-                    except RuntimeError as error:
-                        st.error(str(error))
+                except RuntimeError as error:
+                    st.session_state.pop("ticket_to_manage", None)
+                    st.session_state.pop("ticket_to_manage_id", None)
+                    error_message = str(error)
+
+                    if "404" in error_message:
+                        st.error(f"Ticket #{int(ticket_id_to_find)} not found.")
+                    else:
+                        st.error(error_message)
+
+            selected_ticket = st.session_state.get("ticket_to_manage")
+            selected_ticket_id = st.session_state.get("ticket_to_manage_id")
+
+            # Only show the editor for the ID that was most recently searched.
+            if (
+                selected_ticket
+                and selected_ticket_id == int(ticket_id_to_find)
+            ):
+                current_status = selected_ticket.get("status", "Open")
+                status_options = [
+                    "Open",
+                    "In Progress",
+                    "Resolved",
+                    "Closed",
+                ]
+
+                st.success(
+                    f"Ticket #{selected_ticket_id} found: "
+                    f"{selected_ticket.get('subject', 'Untitled ticket')}"
+                )
+                st.write(f"Current status: **{current_status}**")
+
+                current_status_index = (
+                    status_options.index(current_status)
+                    if current_status in status_options
+                    else 0
+                )
+
+                with st.form("update_ticket_status_form"):
+                    new_status = st.selectbox(
+                        "New Status",
+                        options=status_options,
+                        index=current_status_index,
+                        key=f"new_status_{selected_ticket_id}_{current_status}",
+                    )
+
+                    update_submitted = st.form_submit_button(
+                        "Update Status",
+                        type="primary",
+                        use_container_width=True,
+                    )
+
+                if update_submitted:
+                    if new_status == current_status:
+                        st.info("The selected ticket already has this status.")
+                    else:
+                        try:
+                            api_request(
+                                "PATCH",
+                                f"/tickets/{int(selected_ticket_id)}/status",
+                                json={"status": new_status},
+                            )
+                            st.success(
+                                f"Ticket #{int(selected_ticket_id)} status "
+                                f"was updated to {new_status}."
+                            )
+                            st.session_state.pop("ticket_to_manage", None)
+                            st.session_state.pop("ticket_to_manage_id", None)
+                            st.rerun()
+
+                        except RuntimeError as error:
+                            st.error(str(error))
 
 
     else:
@@ -1223,3 +1383,4 @@ elif page == "Model Performance":
         "Metrics are based on the validation dataset. "
         "Final test-set evaluation has not yet been reported.",
     )
+
