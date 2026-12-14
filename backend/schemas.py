@@ -129,3 +129,18 @@ class TicketPredictionRequest(BaseModel):
 class TicketPredictionResponse(BaseModel):
     category: str
     priority: TicketPriority
+
+
+
+
+# -------------------------
+# Agent Schemas
+# -------------------------
+
+class AgentRequest(BaseModel):
+    subject: SubjectText
+    description: DescriptionText
+
+
+class AgentResponse(BaseModel):
+    response: str

@@ -6,6 +6,7 @@
 # - Authentication
 # - Ticket creation and management
 # - AI ticket prediction
+# - AI Agent
 # - Admin ticket management
 # - Telegram notifications
 # ============================================================
@@ -29,7 +30,9 @@ from backend.schemas import (
     TicketResponse,
     TicketStatusUpdate,
     TicketPredictionRequest,
-    TicketPredictionResponse
+    TicketPredictionResponse,
+    AgentRequest,
+    AgentResponse
 )
 
 from backend.dependencies import (
@@ -41,6 +44,8 @@ from backend.dependencies import (
 from backend.models import Ticket, User
 
 from backend.ai_service import predict_ticket
+
+from backend.agent_service import run_ticket_agent
 
 from backend.auth_routes import router as auth_router
 
@@ -59,11 +64,6 @@ app = FastAPI(
 
 # 3. Authentication Routes
 # ------------------------------------------------------------
-# All authentication endpoints are registered through auth_router.
-# Examples:
-# POST /auth/register
-# POST /auth/login
-# GET  /auth/me
 
 app.include_router(auth_router)
 
@@ -80,7 +80,6 @@ def home():
 
 # 5. Health Check
 # ------------------------------------------------------------
-# Used to check whether the API is running.
 
 @app.get("/health")
 def health_check():
@@ -91,16 +90,6 @@ def health_check():
 
 # 6. Create Ticket + AI Prediction + Telegram Notification
 # ------------------------------------------------------------
-# Workflow:
-# 1. Authenticate the user.
-# 2. Receive ticket information.
-# 3. Predict category and priority using the AI model.
-# 4. Save the ticket in PostgreSQL.
-# 5. Schedule a Telegram notification in the background.
-#
-# Important:
-# The ticket is committed BEFORE the notification is scheduled.
-# Therefore, a Telegram failure does not roll back ticket creation.
 
 @app.post(
     "/tickets",
@@ -142,7 +131,6 @@ def create_ticket(
         raise
 
     # Step 4: Schedule Telegram notification
-    # This task runs after the API response is sent.
     background_tasks.add_task(
         send_telegram_notification,
         new_ticket
@@ -154,7 +142,6 @@ def create_ticket(
 
 # 7. Get Current User's Tickets
 # ------------------------------------------------------------
-# Users can only see their own tickets.
 
 @app.get(
     "/tickets",
@@ -177,7 +164,6 @@ def get_tickets(
 
 # 8. Get a Specific Ticket
 # ------------------------------------------------------------
-# A user can only access a ticket that belongs to them.
 
 @app.get(
     "/tickets/{ticket_id}",
@@ -209,7 +195,6 @@ def get_ticket(
 
 # 9. Update Ticket Status
 # ------------------------------------------------------------
-# Users can update the status of their own tickets.
 
 @app.patch(
     "/tickets/{ticket_id}/status",
@@ -252,7 +237,6 @@ def update_ticket_status(
 
 # 10. Delete Ticket
 # ------------------------------------------------------------
-# Users can delete only their own tickets.
 
 @app.delete(
     "/tickets/{ticket_id}",
@@ -292,8 +276,6 @@ def delete_ticket(
 
 # 11. AI Ticket Prediction Endpoint
 # ------------------------------------------------------------
-# Allows an authenticated user to predict ticket category
-# and priority without creating a ticket in the database.
 
 @app.post(
     "/ai/predict",
@@ -312,9 +294,35 @@ def predict_ticket_endpoint(
     return prediction
 
 
-# 12. Admin: Get All Tickets
+# 12. AI Agent Endpoint
 # ------------------------------------------------------------
-# Only users with the Admin role can access this endpoint.
+# Uses LangGraph and Cloudflare Workers AI.
+# The agent calls the existing ML prediction tool,
+# explains the results, and suggests troubleshooting steps.
+#
+# This endpoint does NOT create a ticket in the database.
+
+@app.post(
+    "/ai/agent",
+    response_model=AgentResponse
+)
+def run_agent_endpoint(
+    request: AgentRequest,
+    current_user: User = Depends(get_current_user)
+):
+
+    response = run_ticket_agent(
+        request.subject,
+        request.description
+    )
+
+    return AgentResponse(
+        response=response
+    )
+
+
+# 13. Admin: Get All Tickets
+# ------------------------------------------------------------
 
 @app.get(
     "/admin/tickets",
