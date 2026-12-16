@@ -13,3 +13,4 @@ data/prediction_history.csv
 .env
 .env.*
 !.env.example
+backend/knowledge_base/vector_store/
