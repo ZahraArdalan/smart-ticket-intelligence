@@ -2,15 +2,6 @@
 # ============================================================
 # Smart Ticket Intelligence - Main API
 # ============================================================
-# This file defines all main API endpoints:
-# - Authentication
-# - Ticket creation and management
-# - AI ticket prediction
-# - AI Agent
-# - Admin ticket management
-# - Telegram notifications
-# ============================================================
-
 
 # 1. Imports
 # ------------------------------------------------------------
@@ -32,7 +23,9 @@ from backend.schemas import (
     TicketPredictionRequest,
     TicketPredictionResponse,
     AgentRequest,
-    AgentResponse
+    AgentResponse,
+    AgentChatRequest,
+    AgentChatResponse
 )
 
 from backend.dependencies import (
@@ -45,7 +38,10 @@ from backend.models import Ticket, User
 
 from backend.ai_service import predict_ticket
 
-from backend.agent_service import run_ticket_agent
+from backend.agent_service import (
+    run_ticket_agent,
+    run_agent_chat
+)
 
 from backend.auth_routes import router as auth_router
 
@@ -103,13 +99,11 @@ def create_ticket(
     current_user: User = Depends(get_current_user)
 ):
 
-    # Step 1: AI prediction
     prediction = predict_ticket(
         ticket.subject,
         ticket.description
     )
 
-    # Step 2: Create ticket object
     new_ticket = Ticket(
         user_id=current_user.id,
         subject=ticket.subject,
@@ -120,7 +114,6 @@ def create_ticket(
         category=prediction["category"]
     )
 
-    # Step 3: Save ticket in database
     try:
         db.add(new_ticket)
         db.commit()
@@ -130,13 +123,11 @@ def create_ticket(
         db.rollback()
         raise
 
-    # Step 4: Schedule Telegram notification
     background_tasks.add_task(
         send_telegram_notification,
         new_ticket
     )
 
-    # Step 5: Return the created ticket
     return new_ticket
 
 
@@ -294,13 +285,8 @@ def predict_ticket_endpoint(
     return prediction
 
 
-# 12. AI Agent Endpoint
+# 12. AI Ticket Analysis Agent
 # ------------------------------------------------------------
-# Uses LangGraph and Cloudflare Workers AI.
-# The agent calls the existing ML prediction tool,
-# explains the results, and suggests troubleshooting steps.
-#
-# This endpoint does NOT create a ticket in the database.
 
 @app.post(
     "/ai/agent",
@@ -313,7 +299,9 @@ def run_agent_endpoint(
 
     response = run_ticket_agent(
         request.subject,
-        request.description
+        request.description,
+        user_id=current_user.id,
+        role=current_user.role
     )
 
     return AgentResponse(
@@ -321,7 +309,30 @@ def run_agent_endpoint(
     )
 
 
-# 13. Admin: Get All Tickets
+# 13. AI Chat Agent
+# ------------------------------------------------------------
+
+@app.post(
+    "/ai/chat",
+    response_model=AgentChatResponse
+)
+def chat_with_agent(
+    request: AgentChatRequest,
+    current_user: User = Depends(get_current_user)
+):
+
+    response = run_agent_chat(
+        question=request.question,
+        user_id=current_user.id,
+        role=current_user.role
+    )
+
+    return AgentChatResponse(
+        response=response
+    )
+
+
+# 14. Admin: Get All Tickets
 # ------------------------------------------------------------
 
 @app.get(

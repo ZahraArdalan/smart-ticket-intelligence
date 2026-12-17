@@ -10,6 +10,7 @@ from langgraph.prebuilt import ToolNode, tools_condition
 
 from backend.ai_service import predict_ticket
 from backend.rag_service import search_knowledge_base
+from backend.database_tools import get_ticket_summary
 
 
 load_dotenv()
@@ -23,7 +24,6 @@ api_token = os.getenv("CLOUDFLARE_API_TOKEN")
 if not account_id or not api_token:
     raise RuntimeError("Cloudflare credentials not found in .env")
 
-
 llm = ChatOpenAI(
     model="@cf/google/gemma-4-26b-a4b-it",
     api_key=api_token,
@@ -35,137 +35,225 @@ llm = ChatOpenAI(
 )
 
 
-# 2. Define ML prediction tool
+# 2. ML prediction tool
 
 @tool
 def predict_ticket_tool(subject: str, description: str) -> str:
-    """Predict the ticket category and priority using ML models."""
+    """Predict ticket category and priority using ML models."""
 
     prediction = predict_ticket(subject, description)
 
     return json.dumps(prediction, ensure_ascii=False)
 
 
-# 3. Define RAG knowledge retrieval tool
+# 3. RAG retrieval tool
 
 @tool
 def search_knowledge_base_tool(question: str) -> str:
-    """Search the IT knowledge base for relevant troubleshooting guides."""
+    """Retrieve troubleshooting information from the IT knowledge base."""
 
     results = search_knowledge_base(question, k=3)
 
     if not results:
-        return "No relevant information was found in the IT knowledge base."
+        return "NO_RELEVANT_INFORMATION_FOUND"
 
     retrieved_information = []
 
     for index, document in enumerate(results, start=1):
-
         source = document.metadata.get("source", "Unknown")
 
         retrieved_information.append(
-            f"""
-Result {index}
-Source: {source}
-Content:
-{document.page_content}
-"""
+            f"Result {index}\n"
+            f"Source: {source}\n"
+            f"Content:\n{document.page_content}"
         )
 
     return "\n\n".join(retrieved_information)
 
 
-# 4. Register tools
+# 4. Create user-scoped database tool
 
-tools = [
-    predict_ticket_tool,
-    search_knowledge_base_tool
-]
+def create_database_tool(user_id: int | None, role: str):
 
-llm_with_tools = llm.bind_tools(tools)
+    @tool
+    def search_my_tickets(
+        status: str | None = None,
+        priority: str | None = None,
+        limit: int = 10
+    ) -> str:
+        """Read tickets accessible to the authenticated user.
+        Optional filters: status and priority.
+        Never modify ticket data.
+        """
 
+        if user_id is None:
+            return "Database access requires an authenticated user."
 
-# 5. Define Agent node
+        result = get_ticket_summary(
+            user_id=user_id,
+            role=role,
+            status=status,
+            priority=priority,
+            limit=limit
+        )
 
-def agent_node(state: MessagesState):
+        return json.dumps(result, ensure_ascii=False)
 
-    response = llm_with_tools.invoke(state["messages"])
-
-    return {"messages": [response]}
-
-
-# 6. Build LangGraph workflow
-
-builder = StateGraph(MessagesState)
-
-builder.add_node("agent", agent_node)
-builder.add_node("tools", ToolNode(tools))
-
-builder.add_edge(START, "agent")
-
-builder.add_conditional_edges(
-    "agent",
-    tools_condition,
-    {
-        "tools": "tools",
-        END: END,
-    }
-)
-
-builder.add_edge("tools", "agent")
+    return search_my_tickets
 
 
-# 7. Compile Agent
+# 5. Shared system instructions
 
-ticket_agent = builder.compile()
+SYSTEM_PROMPT = """
+You are an intelligent IT support assistant.
+
+Available tools:
+1. predict_ticket_tool: predicts ticket category and priority.
+2. search_knowledge_base_tool: searches IT troubleshooting documents.
+3. search_my_tickets: reads tickets accessible to the authenticated user.
+
+TICKET CLASSIFICATION:
+- When analyzing a new ticket, call predict_ticket_tool.
+- Report category and priority exactly as returned.
+- A prediction is not a verified business decision.
+
+KNOWLEDGE BASE:
+- Use search_knowledge_base_tool for IT troubleshooting questions.
+- Only provide procedures supported by retrieved documents.
+- Mention the source filename.
+- If no relevant information is found, say so clearly.
+
+DATABASE:
+- Use search_my_tickets for questions about tickets.
+- Apply status and priority filters when requested.
+- Explain the total matching ticket count accurately.
+- Only report information returned by the database tool.
+- Never ask the user to provide a user ID.
+- Never attempt to access another user's tickets.
+
+SECURITY:
+- Database access is read-only.
+- Never claim to create, update, or delete tickets.
+- Never expose passwords, password hashes, or authentication tokens.
+
+STYLE:
+- Be clear, concise, and professional.
+- Do not invent information.
+"""
 
 
-# 8. Public function to run the Agent
+# 6. Build a user-specific LangGraph agent
 
-def run_ticket_agent(subject: str, description: str):
+def _build_agent(user_id: int | None, role: str):
+
+    database_tool = create_database_tool(
+        user_id=user_id,
+        role=role
+    )
+
+    tools = [
+        predict_ticket_tool,
+        search_knowledge_base_tool,
+        database_tool
+    ]
+
+    llm_with_tools = llm.bind_tools(tools)
+
+    def agent_node(state: MessagesState):
+        response = llm_with_tools.invoke(state["messages"])
+        return {"messages": [response]}
+
+    builder = StateGraph(MessagesState)
+
+    builder.add_node("agent", agent_node)
+    builder.add_node("tools", ToolNode(tools))
+
+    builder.add_edge(START, "agent")
+
+    builder.add_conditional_edges(
+        "agent",
+        tools_condition,
+        {
+            "tools": "tools",
+            END: END,
+        }
+    )
+
+    builder.add_edge("tools", "agent")
+
+    return builder.compile()
+
+
+# 7. Analyze a new ticket
+
+def run_ticket_agent(
+    subject: str,
+    description: str,
+    user_id: int | None = None,
+    role: str = "user"
+):
+
+    ticket_agent = _build_agent(user_id, role)
 
     messages = [
-        (
-            "system",
-            """
-You are an intelligent IT support ticket agent.
-
-You have access to two tools:
-
-1. predict_ticket_tool:
-   Predicts the ticket category and priority using ML models.
-
-2. search_knowledge_base_tool:
-   Searches the IT knowledge base for relevant troubleshooting guides.
-
-Instructions:
-
-- Always use predict_ticket_tool to analyze the ticket.
-- Always use search_knowledge_base_tool to retrieve relevant IT guidance.
-- Report the predicted category and priority accurately.
-- Do not invent reasons for the predicted priority.
-- Base troubleshooting instructions only on retrieved knowledge base content.
-- Do not add steps, requirements, or procedures that are not supported
-  by the retrieved documents.
-- If information is missing, clearly say that the knowledge base
-  does not specify it.
-- Mention the source document when presenting troubleshooting guidance.
-- If no relevant information is found, clearly state that.
-- Never claim to have reset passwords, changed settings, escalated tickets,
-  or performed other actions unless a tool actually performed them.
-- Use clear, practical, professional language.
-"""
-        ),
+        ("system", SYSTEM_PROMPT),
         (
             "human",
             f"""
-Ticket subject: {subject}
+Analyze this new IT support ticket.
 
-Ticket description: {description}
+Subject: {subject}
+
+Description: {description}
+
+You must call predict_ticket_tool to classify this ticket.
+Also search the knowledge base for relevant troubleshooting guidance.
 """
         ),
     ]
 
-    result = ticket_agent.invoke({"messages": messages})
+    result = ticket_agent.invoke({
+        "messages": messages
+    })
+
+    return result["messages"][-1].content
+
+
+# 8. Answer general user questions
+
+def run_agent_chat(
+    question: str,
+    user_id: int,
+    role: str = "user"
+):
+
+    chat_agent = _build_agent(user_id, role)
+
+    messages = [
+        ("system", SYSTEM_PROMPT),
+        (
+            "human",
+            f"""
+Answer the following user question.
+
+If the question concerns the user's tickets, you MUST call
+search_my_tickets before answering.
+
+If the question concerns IT troubleshooting, use
+search_knowledge_base_tool to find relevant information.
+
+If the question concerns a new ticket's classification,
+use predict_ticket_tool when the necessary ticket details
+are available.
+
+User question:
+{question}
+"""
+        ),
+    ]
+
+    result = chat_agent.invoke({
+        "messages": messages
+    })
 
     return result["messages"][-1].content

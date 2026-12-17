@@ -144,3 +144,21 @@ class AgentRequest(BaseModel):
 
 class AgentResponse(BaseModel):
     response: str
+
+# -------------------------
+# Agent Chat Schemas
+# -------------------------
+
+class AgentChatRequest(BaseModel):
+    question: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            min_length=3,
+            max_length=2000
+        )
+    ]
+
+
+class AgentChatResponse(BaseModel):
+    response: str

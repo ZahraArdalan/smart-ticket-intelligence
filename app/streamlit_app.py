@@ -65,11 +65,13 @@ def api_request(method: str, endpoint: str, **kwargs):
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
+    timeout = kwargs.pop("timeout", 15)
+
     try:
         response = requests.request(
             method=method,
             url=url,
-            timeout=15,
+            timeout=timeout,
             headers=headers,
             **kwargs,
         )
@@ -467,6 +469,197 @@ table.dt tbody td {
 }
 table.dt tbody tr:last-child td { border-bottom: none; }
 table.dt tbody tr:hover td { background: var(--card-alt); }
+
+/* ---------- AI Assistant chat ---------- */
+[data-testid="stChatMessage"] {
+    background: var(--card) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 16px !important;
+    padding: 1rem 1.15rem !important;
+    box-shadow: var(--shadow);
+    margin-bottom: .8rem;
+}
+
+/* Streamlit's default chat markdown can keep a low-contrast text color.
+   Explicitly apply the active theme to every text element in chat messages. */
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"],
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] p,
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] li,
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] ul,
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] ol,
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] strong,
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] em,
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] span,
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] h1,
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] h2,
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] h3,
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] h4,
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] blockquote {
+    color: var(--text) !important;
+}
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] a {
+    color: var(--accent) !important;
+}
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] code,
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] pre {
+    background-color: var(--card-alt) !important;
+    color: var(--text) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 8px;
+}
+[data-testid="stChatInput"] {
+    border-color: var(--border) !important;
+    background-color: var(--input) !important;
+}
+[data-testid="stChatInput"] textarea {
+    color: var(--text) !important;
+    -webkit-text-fill-color: var(--text) !important;
+    caret-color: var(--text) !important;
+}
+.chat-intro {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+    border-radius: 14px;
+    padding: 16px 20px;
+    margin: 8px 0 22px 0;
+    box-shadow: var(--shadow);
+}
+.chat-intro-title {
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 700;
+    margin-bottom: 5px;
+}
+.chat-intro-copy {
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.55;
+}
+
+/* ---------- Theme-wide contrast and Streamlit native states ---------- */
+/* Streamlit chat composer is mounted in stBottom, outside stMain. */
+[data-testid="stBottom"],
+[data-testid="stBottom"] > div,
+[data-testid="stBottomBlockContainer"],
+.stChatFloatingInputContainer,
+[data-testid="stBottom"] [data-testid="stChatInput"],
+[data-testid="stChatInput"],
+[data-testid="stChatInput"] > div,
+[data-testid="stChatInput"] [data-baseweb="textarea"],
+[data-testid="stChatInput"] [data-baseweb="base-input"],
+[data-testid="stChatInput"] textarea {
+    background: var(--input) !important;
+    color: var(--text) !important;
+    -webkit-text-fill-color: var(--text) !important;
+    border-color: var(--border) !important;
+    caret-color: var(--text) !important;
+}
+[data-testid="stBottom"],
+[data-testid="stBottomBlockContainer"],
+.stChatFloatingInputContainer {
+    background: var(--bg) !important;
+    border-top: 1px solid var(--border) !important;
+}
+[data-testid="stChatInput"] textarea::placeholder {
+    color: var(--placeholder) !important;
+    -webkit-text-fill-color: var(--placeholder) !important;
+    opacity: 1 !important;
+}
+[data-testid="stChatInput"] button {
+    background: var(--card-alt) !important;
+    border: 1px solid var(--border) !important;
+}
+[data-testid="stChatInput"] button svg,
+[data-testid="stChatInput"] button path {
+    fill: var(--text) !important;
+    color: var(--text) !important;
+    stroke: var(--text) !important;
+}
+[data-testid="stChatInput"]:focus-within,
+[data-testid="stChatInput"] [data-baseweb="textarea"]:focus-within {
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent) !important;
+}
+
+/* Page titles and markdown headings: prevent dark text in dark mode. */
+[data-testid="stAppViewContainer"] h1,
+[data-testid="stAppViewContainer"] h2,
+[data-testid="stAppViewContainer"] h3,
+[data-testid="stAppViewContainer"] h4,
+[data-testid="stAppViewContainer"] [data-testid="stMarkdownContainer"] h1,
+[data-testid="stAppViewContainer"] [data-testid="stMarkdownContainer"] h2,
+[data-testid="stAppViewContainer"] [data-testid="stMarkdownContainer"] h3 {
+    color: var(--text) !important;
+}
+
+/* Spinner / waiting indicator while the Agent is responding. */
+[data-testid="stSpinner"],
+[data-testid="stSpinner"] *,
+[data-testid="stStatusWidget"],
+[data-testid="stStatusWidget"] *,
+.stSpinner, .stSpinner * {
+    color: var(--text) !important;
+}
+[data-testid="stSpinner"] svg,
+.stSpinner svg {
+    stroke: var(--accent) !important;
+}
+
+/* Native alerts, validation messages, and status containers. */
+[data-testid="stAlert"],
+[data-testid="stNotification"],
+[data-testid="stToast"],
+[data-testid="stStatus"],
+[data-testid="stExpander"] {
+    border-color: var(--border) !important;
+    background-color: var(--card) !important;
+}
+[data-testid="stAlert"] p,
+[data-testid="stAlert"] li,
+[data-testid="stNotification"] *,
+[data-testid="stToast"] *,
+[data-testid="stStatus"] *,
+[data-testid="stExpander"] summary,
+[data-testid="stExpander"] [data-testid="stMarkdownContainer"] * {
+    color: var(--text) !important;
+}
+[data-testid="stExpander"] details,
+[data-testid="stExpander"] details > summary,
+[data-testid="stExpander"] details > div {
+    background: var(--card) !important;
+}
+
+/* Remaining standard widgets and disabled/read-only controls. */
+[data-testid="stMain"] [data-baseweb="input"] input,
+[data-testid="stMain"] [data-baseweb="textarea"] textarea,
+[data-testid="stMain"] [data-testid="stNumberInput"] input,
+[data-testid="stMain"] [data-testid="stDateInput"] input {
+    background: var(--input) !important;
+    color: var(--text) !important;
+    -webkit-text-fill-color: var(--text) !important;
+}
+[data-testid="stMain"] [data-testid="stRadio"] label,
+[data-testid="stMain"] [data-testid="stCheckbox"] label,
+[data-testid="stMain"] [data-testid="stToggle"] label {
+    color: var(--text) !important;
+}
+[data-testid="stMain"] [data-testid="stDataFrame"],
+[data-testid="stMain"] [data-testid="stTable"] {
+    border-color: var(--border) !important;
+}
+
+/* Chat content blocks and inline code stay readable in both themes. */
+[data-testid="stChatMessage"] pre,
+[data-testid="stChatMessage"] pre code {
+    background: var(--card-alt) !important;
+    color: var(--text) !important;
+    border-color: var(--border) !important;
+}
+[data-testid="stChatMessage"] blockquote {
+    border-left-color: var(--accent) !important;
+    background: var(--card-alt) !important;
+}
 """
 
 st.markdown(f"<style>{CSS_VARS}{CSS_STATIC}</style>", unsafe_allow_html=True)
@@ -674,6 +867,7 @@ if not st.session_state.get("access_token"):
                         st.session_state.pop("last_created_ticket", None)
                         st.session_state.pop("ticket_to_manage", None)
                         st.session_state.pop("ticket_to_manage_id", None)
+                        st.session_state.pop("agent_chat_messages", None)
                         st.rerun()
 
                 except RuntimeError as error:
@@ -764,7 +958,7 @@ st.sidebar.markdown(
 
 page = st.sidebar.radio(
     "MAIN MENU",
-    ["Dashboard", "New Ticket", "Ticket History", "Model Performance"],
+    ["Dashboard", "New Ticket", "Ticket History", "AI Assistant", "Model Performance"],
 )
 
 st.sidebar.caption(f"Signed in as: {st.session_state.get('user_email', 'User')}")
@@ -778,6 +972,7 @@ if st.sidebar.button("Logout", use_container_width=True):
         "last_created_ticket",
         "ticket_to_manage",
         "ticket_to_manage_id",
+        "agent_chat_messages",
         "ticket_success_message",
         "ticket_error_message",
         "clear_ticket_form",
@@ -1338,7 +1533,90 @@ elif page == "Ticket History":
 
 
 # =====================================================
-# 13. MODEL PERFORMANCE
+# 13. AI ASSISTANT
+# =====================================================
+
+elif page == "AI Assistant":
+
+    page_header(
+        "AI Assistant",
+        "Ask questions about your tickets or get IT troubleshooting guidance.",
+    )
+
+    st.markdown(
+        """
+        <div class="chat-intro">
+            <div class="chat-intro-title">Your intelligent IT support assistant</div>
+            <div class="chat-intro-copy">
+                I can look up tickets available to your account and search the IT
+                knowledge base for troubleshooting guidance. Ticket information
+                follows your account permissions.
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if "agent_chat_messages" not in st.session_state:
+        st.session_state["agent_chat_messages"] = []
+
+    chat_col, clear_col = st.columns([5, 1])
+    with clear_col:
+        if st.button("Clear chat", use_container_width=True):
+            st.session_state["agent_chat_messages"] = []
+            st.rerun()
+
+    # Render the conversation stored in this Streamlit session.
+    for message in st.session_state["agent_chat_messages"]:
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
+
+    prompt = st.chat_input(
+        "Ask about your tickets or an IT issue...",
+        max_chars=2000,
+    )
+
+    if prompt and prompt.strip():
+
+        clean_question = prompt.strip()
+
+        st.session_state["agent_chat_messages"].append(
+            {
+                "role": "user",
+                "content": clean_question,
+            }
+        )
+
+        try:
+            with st.spinner("AI Assistant is thinking..."):
+                result = api_request(
+                    "POST",
+                    "/ai/chat",
+                    json={"question": clean_question},
+                    timeout=90,
+                )
+
+            answer = result.get("response", "The assistant returned an empty response.")
+
+        except RuntimeError as error:
+            answer = (
+                "I couldn't complete that request. "
+                f"Please check the API connection and try again.\n\n"
+                f"Details: {error}"
+            )
+
+        st.session_state["agent_chat_messages"].append(
+            {
+                "role": "assistant",
+                "content": answer,
+            }
+        )
+
+        st.rerun()
+
+
+# =====================================================
+# 14. MODEL PERFORMANCE
 # =====================================================
 
 elif page == "Model Performance":

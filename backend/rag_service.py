@@ -1,6 +1,7 @@
 
 import hashlib
 from pathlib import Path
+from functools import lru_cache
 
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -30,6 +31,8 @@ CHUNK_OVERLAP = 80
 EMBEDDING_MODEL_NAME = (
     "sentence-transformers/all-MiniLM-L6-v2"
 )
+
+MAX_DISTANCE = 1.2
 
 
 # -------------------------
@@ -61,6 +64,13 @@ class LocalEmbeddings:
         )
 
         return embedding.tolist()
+
+
+# Load embedding model only once
+@lru_cache(maxsize=1)
+def get_embeddings():
+
+    return LocalEmbeddings()
 
 
 # -------------------------
@@ -127,6 +137,7 @@ def generate_chunk_id(document):
 # Get existing vector store
 # -------------------------
 
+@lru_cache(maxsize=1)
 def get_vector_store():
 
     VECTOR_STORE_DIR.mkdir(
@@ -134,11 +145,9 @@ def get_vector_store():
         exist_ok=True
     )
 
-    embeddings = LocalEmbeddings()
-
     return Chroma(
         collection_name=COLLECTION_NAME,
-        embedding_function=embeddings,
+        embedding_function=get_embeddings(),
         persist_directory=str(VECTOR_STORE_DIR)
     )
 
@@ -160,7 +169,6 @@ def build_vector_store():
 
     vector_store = get_vector_store()
 
-    # Find all previously stored chunks
     collection = vector_store._collection
 
     existing_data = collection.get(
@@ -170,8 +178,6 @@ def build_vector_store():
     existing_ids = existing_data["ids"]
     existing_metadatas = existing_data["metadatas"]
 
-    # Remove old chunks belonging to current source files.
-    # This also handles modified or deleted chunks.
     current_sources = {
         document.metadata["source"]
         for document in documents
@@ -191,13 +197,11 @@ def build_vector_store():
             ids=old_ids_to_delete
         )
 
-    # Generate stable IDs for the new chunks
     chunk_ids = [
         generate_chunk_id(chunk)
         for chunk in chunks
     ]
 
-    # Insert updated chunks
     vector_store.add_documents(
         documents=chunks,
         ids=chunk_ids
@@ -218,9 +222,15 @@ def search_knowledge_base(question, k=3):
 
     vector_store = get_vector_store()
 
-    results = vector_store.similarity_search(
+    results = vector_store.similarity_search_with_score(
         question,
         k=k
     )
 
-    return results
+    relevant_documents = [
+        document
+        for document, distance in results
+        if distance <= MAX_DISTANCE
+    ]
+
+    return relevant_documents
