@@ -14,6 +14,7 @@ DB_PASSWORD = os.getenv("DB_PASSWORD")
 DB_HOST = os.getenv("DB_HOST", "localhost")
 DB_PORT = os.getenv("DB_PORT", "5432")
 DB_NAME = os.getenv("DB_NAME")
+DB_SSLMODE = os.getenv("DB_SSLMODE")
 
 # Check required settings
 if not all([DB_USER, DB_PASSWORD, DB_NAME]):
@@ -29,10 +30,17 @@ DATABASE_URL = URL.create(
     database=DB_NAME,
 )
 
+# Configure SSL only when requested
+connect_args = {}
+
+if DB_SSLMODE:
+    connect_args["sslmode"] = DB_SSLMODE
+
 # Create database engine
 engine = create_engine(
     DATABASE_URL,
-    echo=False
+    echo=False,
+    connect_args=connect_args,
 )
 
 # Create database sessions
