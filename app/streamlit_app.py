@@ -660,6 +660,92 @@ table.dt tbody tr:hover td { background: var(--card-alt); }
     border-left-color: var(--accent) !important;
     background: var(--card-alt) !important;
 }
+
+/* ---------- Chat composer: Streamlit mounts it outside the main page ---------- */
+[data-testid="stBottom"] [data-testid="stChatInput"],
+[data-testid="stBottom"] [data-testid="stChatInput"] > div,
+[data-testid="stBottom"] [data-testid="stChatInput"] [data-baseweb="textarea"],
+[data-testid="stBottom"] [data-testid="stChatInput"] [data-baseweb="base-input"],
+[data-testid="stBottom"] [data-testid="stChatInput"] textarea,
+.stChatFloatingInputContainer [data-testid="stChatInput"],
+.stChatFloatingInputContainer [data-baseweb="textarea"],
+.stChatFloatingInputContainer [data-baseweb="base-input"],
+.stChatFloatingInputContainer textarea {
+    background-color: var(--input) !important;
+    color: var(--text) !important;
+    -webkit-text-fill-color: var(--text) !important;
+    border-color: var(--border) !important;
+    caret-color: var(--text) !important;
+    opacity: 1 !important;
+}
+[data-testid="stBottom"] [data-testid="stChatInput"] textarea,
+.stChatFloatingInputContainer [data-testid="stChatInput"] textarea {
+    font-size: 15px !important;
+    line-height: 1.6 !important;
+}
+[data-testid="stBottom"] [data-testid="stChatInput"] textarea::placeholder,
+.stChatFloatingInputContainer [data-testid="stChatInput"] textarea::placeholder {
+    color: var(--placeholder) !important;
+    -webkit-text-fill-color: var(--placeholder) !important;
+    opacity: 1 !important;
+}
+[data-testid="stBottom"] [data-testid="stChatInput"] button,
+.stChatFloatingInputContainer [data-testid="stChatInput"] button {
+    background-color: var(--card-alt) !important;
+    color: var(--text) !important;
+    border: 1px solid var(--border) !important;
+}
+[data-testid="stBottom"] [data-testid="stChatInput"] button svg,
+.stChatFloatingInputContainer [data-testid="stChatInput"] button svg {
+    color: var(--text) !important;
+    fill: var(--text) !important;
+    stroke: var(--text) !important;
+}
+
+/* ---------- Per-message language direction ---------- */
+/* The keyed Streamlit container wraps each chat message. */
+div[class*="st-key-chat_message_"][class*="_rtl"] [data-testid="stMarkdownContainer"] {
+    direction: rtl !important;
+    text-align: right !important;
+    unicode-bidi: plaintext;
+}
+div[class*="st-key-chat_message_"][class*="_rtl"] [data-testid="stMarkdownContainer"] p,
+div[class*="st-key-chat_message_"][class*="_rtl"] [data-testid="stMarkdownContainer"] li,
+div[class*="st-key-chat_message_"][class*="_rtl"] [data-testid="stMarkdownContainer"] h1,
+div[class*="st-key-chat_message_"][class*="_rtl"] [data-testid="stMarkdownContainer"] h2,
+div[class*="st-key-chat_message_"][class*="_rtl"] [data-testid="stMarkdownContainer"] h3,
+div[class*="st-key-chat_message_"][class*="_rtl"] [data-testid="stMarkdownContainer"] h4,
+div[class*="st-key-chat_message_"][class*="_rtl"] [data-testid="stMarkdownContainer"] blockquote,
+div[class*="st-key-chat_message_"][class*="_rtl"] [data-testid="stMarkdownContainer"] table {
+    direction: rtl !important;
+    text-align: right !important;
+}
+div[class*="st-key-chat_message_"][class*="_ltr"] [data-testid="stMarkdownContainer"] {
+    direction: ltr !important;
+    text-align: left !important;
+}
+div[class*="st-key-chat_message_"] [data-testid="stMarkdownContainer"] pre,
+div[class*="st-key-chat_message_"] [data-testid="stMarkdownContainer"] pre code,
+div[class*="st-key-chat_message_"] [data-testid="stMarkdownContainer"] code {
+    direction: ltr !important;
+    text-align: left !important;
+    unicode-bidi: isolate;
+}
+div[class*="st-key-chat_message_"] [data-testid="stMarkdownContainer"] a {
+    unicode-bidi: isolate;
+}
+
+/* Improve contrast for status/spinner text in both themes. */
+[data-testid="stSpinner"] *,
+[data-testid="stStatusWidget"] *,
+.stSpinner * {
+    color: var(--text) !important;
+}
+[data-testid="stSpinner"] [data-testid="stMarkdownContainer"],
+[data-testid="stStatusWidget"] [data-testid="stMarkdownContainer"] {
+    color: var(--text) !important;
+}
+
 """
 
 st.markdown(f"<style>{CSS_VARS}{CSS_STATIC}</style>", unsafe_allow_html=True)
@@ -747,6 +833,75 @@ def style_fig(fig, bottom=30):
         title_font=dict(color=C["muted"]),
     )
     return fig
+
+
+def get_text_direction(value: str) -> str:
+    """Return RTL when a message contains Persian/Arabic-script characters."""
+    rtl_ranges = (
+        (0x0600, 0x06FF),
+        (0x0750, 0x077F),
+        (0x08A0, 0x08FF),
+        (0xFB50, 0xFDFF),
+        (0xFE70, 0xFEFF),
+    )
+    for character in str(value):
+        codepoint = ord(character)
+        if any(start <= codepoint <= end for start, end in rtl_ranges):
+            return "rtl"
+    return "ltr"
+
+
+def remove_english_only_lines(answer: str, question: str) -> str:
+    """
+    When the user asks in Persian, hide standalone English lines in the
+    assistant response while preserving mixed Persian/English text and code.
+    This is a display-only filter; it does not change the backend response.
+    """
+    if get_text_direction(question) != "rtl":
+        return answer
+
+    filtered_lines = []
+    inside_code_block = False
+
+    for line in str(answer).splitlines():
+        stripped = line.strip()
+
+        # Keep code blocks unchanged.
+        if stripped.startswith("```"):
+            inside_code_block = not inside_code_block
+            filtered_lines.append(line)
+            continue
+
+        if inside_code_block or not stripped:
+            filtered_lines.append(line)
+            continue
+
+        # Keep Persian or mixed Persian/English lines.
+        # Hide standalone English translations for Persian questions.
+        if get_text_direction(line) == "rtl":
+            filtered_lines.append(line)
+
+    # Join using real newline characters and collapse excessive blank lines.
+    cleaned = "\n".join(filtered_lines).strip()
+    while "\n\n\n" in cleaned:
+        cleaned = cleaned.replace("\n\n\n", "\n\n")
+
+    return cleaned or str(answer)
+
+def render_chat_message(message: dict, index: int) -> None:
+    """Render a chat message with language-aware direction and native Markdown."""
+    content = str(message.get("content", ""))
+
+    # Only filter assistant replies. Keep the user's original message untouched.
+    if message.get("role") == "assistant":
+        question = str(message.get("question", ""))
+        content = remove_english_only_lines(content, question)
+
+    direction = get_text_direction(content)
+    # A keyed container lets CSS set direction without converting Markdown to HTML.
+    with st.container(key=f"chat_message_{index}_{direction}"):
+        with st.chat_message(message.get("role", "assistant")):
+            st.markdown(content)
 
 
 # =====================================================
@@ -1566,10 +1721,9 @@ elif page == "AI Assistant":
             st.session_state["agent_chat_messages"] = []
             st.rerun()
 
-    # Render the conversation stored in this Streamlit session.
-    for message in st.session_state["agent_chat_messages"]:
-        with st.chat_message(message["role"]):
-            st.markdown(message["content"])
+    # Render each message using its own detected text direction.
+    for message_index, message in enumerate(st.session_state["agent_chat_messages"]):
+        render_chat_message(message, message_index)
 
     prompt = st.chat_input(
         "Ask about your tickets or an IT issue...",
@@ -1609,6 +1763,7 @@ elif page == "AI Assistant":
             {
                 "role": "assistant",
                 "content": answer,
+                "question": clean_question,
             }
         )
 
